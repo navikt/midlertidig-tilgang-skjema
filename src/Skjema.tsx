@@ -93,7 +93,6 @@ function EnkelttilgangDialog({
   const kalenderId = useId();
   const [bounds, setBounds] = useState(hentDatoGrenser);
 
-  // Let Aksel parse the input; validate the range separately against the current Oslo day.
   const { datepickerProps, inputProps, selectedDay } = useDatepicker({
     today: bounds.iDag,
     required: true,
@@ -115,7 +114,6 @@ function EnkelttilgangDialog({
       return;
     }
 
-    // Native dialogs can send Tab to browser chrome at the boundary instead of looping.
     const handleTab = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) {
         return;
@@ -336,7 +334,6 @@ function EnkelttilgangDialog({
     };
   }
 
-  // Use native Modal until Aksel Dialog's focus boundary supports Shadow DOM.
   return (
     <Modal
       ref={setDialogElement}
