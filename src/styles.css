@@ -1,0 +1,45 @@
+:host {
+  display: block;
+  color: var(--ax-text-neutral);
+  font-family: var(--ax-font-family, 'Source Sans 3', 'Source Sans Pro', Arial, sans-serif);
+}
+
+.dialog-portal {
+  color: inherit;
+}
+
+.tilgang-dialog {
+  max-width: min(700px, calc(100vw - var(--ax-space-24)));
+  max-height: calc(100vh - var(--ax-space-24));
+  overflow: auto;
+}
+
+.tilgang-dialog-body,
+.tilgang-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ax-space-20);
+}
+
+.tilgang-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--ax-space-8);
+}
+
+.tilgang-datofelt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--ax-space-8);
+}
+
+.tilgang-datofelt > button {
+  align-self: flex-end;
+}
+
+.tilgang-logginformasjon {
+  margin: 0;
+  color: var(--ax-text-neutral);
+}
