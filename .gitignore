@@ -1,3 +1,8 @@
+# Local IDE and macOS files
+.idea/
+*.iml
+.DS_Store
+
 # Logs
 logs
 *.log
@@ -61,6 +66,7 @@ web_modules/
 
 # Output of 'npm pack'
 *.tgz
+artifacts/
 
 # Yarn Integrity file
 .yarn-integrity
@@ -82,6 +88,8 @@ out
 .nuxt
 dist
 .output
+test-results/
+playwright-report/
 
 # NitroJS
 .nitro/

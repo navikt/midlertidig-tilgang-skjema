@@ -1,0 +1,120 @@
+name: Publiser pakke til CDN
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cdn-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      filename: ${{ steps.package.outputs.filename }}
+      sha256: ${{ steps.checksum.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Kontroller tag og master
+        id: package
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          const { name, version } = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (name !== '@navikt/midlertidig-tilgang-skjema' ||
+              !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/.test(version) ||
+              process.env.GITHUB_REF !== `refs/tags/v${version}`) {
+            throw new Error('Release tag must match the package name and version.');
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nfilename=navikt-midlertidig-tilgang-skjema-${version}.tgz\n`);
+          NODE
+          git merge-base --is-ancestor HEAD origin/master || { echo "Release commit must be on master." >&2; exit 1; }
+      - run: npm install --global npm@11.12.1
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run verify
+      - name: Beregn sjekksum for testet pakke
+        id: checksum
+        env:
+          ARCHIVE: ${{ steps.package.outputs.filename }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { createHash } from 'node:crypto';
+          import { appendFileSync, readFileSync } from 'node:fs';
+          const sha256 = createHash('sha256').update(readFileSync(`artifacts/${process.env.ARCHIVE}`)).digest('hex');
+          appendFileSync(process.env.GITHUB_OUTPUT, `sha256=${sha256}\n`);
+          NODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: testet-pakke
+          path: artifacts/${{ steps.package.outputs.filename }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: nettlesertestresultater
+          path: test-results/
+          if-no-files-found: ignore
+
+  deploy-dev:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: dev-cdn
+      url: ${{ steps.upload.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: testet-pakke
+          path: release
+      - uses: ./.github/actions/upload-cdn
+        id: upload
+        with:
+          stage: dev
+          version: ${{ needs.validate.outputs.version }}
+          sha256: ${{ needs.validate.outputs.sha256 }}
+
+  deploy-prod:
+    needs: [validate, deploy-dev]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: prod-cdn
+      url: ${{ steps.upload.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: testet-pakke
+          path: release
+      - uses: ./.github/actions/upload-cdn
+        id: upload
+        with:
+          stage: prod
+          version: ${{ needs.validate.outputs.version }}
+          sha256: ${{ needs.validate.outputs.sha256 }}

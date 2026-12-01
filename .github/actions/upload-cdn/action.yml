@@ -1,0 +1,75 @@
+name: Publiser testet tarball
+description: Kontroller og last samme testede tarball til et versjonert CDN-område.
+
+inputs:
+  stage:
+    description: dev eller prod
+    required: true
+  version:
+    description: Testet pakkeversjon
+    required: true
+  sha256:
+    description: SHA-256 for den testede tarballen
+    required: true
+
+outputs:
+  url:
+    description: Versjonert URL for tarballen
+    value: ${{ steps.inspect.outputs.url }}
+
+runs:
+  using: composite
+  steps:
+    - id: inspect
+      shell: bash
+      env:
+        STAGE: ${{ inputs.stage }}
+        VERSION: ${{ inputs.version }}
+        EXPECTED_SHA256: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        [[ "$STAGE" == dev || "$STAGE" == prod ]] || { echo "Invalid CDN stage." >&2; exit 1; }
+        [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid package version." >&2; exit 1; }
+        [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid package checksum." >&2; exit 1; }
+        archive="navikt-midlertidig-tilgang-skjema-${VERSION}.tgz"
+        printf '%s  %s\n' "$EXPECTED_SHA256" "release/$archive" > package.sha256
+        sha256sum -c package.sha256
+        [[ "$(find release -type f | wc -l)" -eq 1 ]] || { echo "Expected exactly one package." >&2; exit 1; }
+        url="https://cdn.nav.no/personoversikt/midlertidig-tilgang-skjema/${STAGE}/${VERSION}/${archive}"
+        echo "url=$url" >> "$GITHUB_OUTPUT"
+
+        status=$(curl --silent --show-error --location --output published.tgz --write-out '%{http_code}' "$url")
+        case "$status" in
+          200)
+            cmp --silent "release/$archive" published.tgz || { echo "This version already contains a different package. Create a new version." >&2; exit 1; }
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            ;;
+          404)
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            ;;
+          *)
+            echo "Cannot check existing CDN package: HTTP $status." >&2
+            exit 1
+            ;;
+        esac
+
+    - if: steps.inspect.outputs.exists == 'false'
+      uses: nais/deploy/actions/cdn-upload/v2@6fe576e10c7a325643bad96566bd6cb180a2f782 # v2
+      with:
+        team: personoversikt
+        source: release
+        source_keep_parent_name: 'false'
+        destination: midlertidig-tilgang-skjema/${{ inputs.stage }}/${{ inputs.version }}
+        headers: |-
+          cache-control: public, max-age=31536000, immutable
+
+    - shell: bash
+      env:
+        CDN_URL: ${{ steps.inspect.outputs.url }}
+        EXPECTED_SHA256: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        curl --fail --silent --show-error --location --retry 12 --retry-all-errors --retry-delay 10 "$CDN_URL" --output verified.tgz
+        printf '%s  verified.tgz\n' "$EXPECTED_SHA256" > verified.sha256
+        sha256sum -c verified.sha256
+        printf 'CDN: %s\n' "$CDN_URL" >> "$GITHUB_STEP_SUMMARY"
