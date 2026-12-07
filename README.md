@@ -126,7 +126,7 @@ Tilgangsmaskinens API. Egen backend må oversette mellom dem.
 et UTC-tidspunkt. Backend bestemmer faktisk utløp etter Tilgangsmaskinens kontrakt.
 
 Skjemaet krever 10–255 tegn etter trimming av begrunnelsen. Egendefinert dato gjør det mulig
-å sette en sluttdato inntil tre kalendermåneder frem. 
+å sette en sluttdato inntil tre kalendermåneder frem.
 
 ### Resultater
 
@@ -156,7 +156,7 @@ Ved innsending må backend:
 - Kalle Tilgangsmaskinens opprettelses-API med riktig ansattkontekst via Entra ID OBO.
 
 Det er Tilgangsmaskinens regler som avgjør hvilke avslag som kan overstyres.
-Komponenten avgjør ikke dette. 
+Komponenten avgjør ikke dette.
 
 Behold fagsystemets autentisering, CSRF-beskyttelse og restriktive CORS-oppsett.
 Ikke send tokens til komponenten eller logg personidentifikator og begrunnelse.
