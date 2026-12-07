@@ -10,12 +10,13 @@ til Tilgangsmaskinen.
 
 ## Installer i et fagsystem
 
-Pakken skal distribueres som en versjonert tarball fra Navs CDN, ikke fra et
-npm-register. Den er foreløpig ikke publisert. Etter første prod-release kan et
-fagsystem installere den med:
+Pakken distribueres som en versjonert tarball fra Navs CDN, ikke fra et
+npm-register. Versjon `0.1.1` er publisert i dev. Den valgfrie suksesshandlingen
+beskrevet nedenfor krever `0.1.2` eller nyere. Etter publisering av en versjon i prod
+kan et fagsystem installere den med tilsvarende prod-URL:
 
 ```sh
-npm install https://cdn.nav.no/personoversikt/midlertidig-tilgang-skjema/prod/0.1.1/navikt-midlertidig-tilgang-skjema-0.1.1.tgz
+npm install --save-exact https://cdn.nav.no/personoversikt/midlertidig-tilgang-skjema/prod/0.1.2/navikt-midlertidig-tilgang-skjema-0.1.2.tgz
 ```
 
 URL-en låser versjonen. Sjekk inn både pakkereferansen og fagsystemets låsefil.
@@ -30,7 +31,7 @@ npm ci
 npm pack --ignore-scripts=false
 
 # I fagsystemets repo, med riktig sti til pakken:
-npm install /sti/til/navikt-midlertidig-tilgang-skjema-0.1.1.tgz
+npm install /sti/til/navikt-midlertidig-tilgang-skjema-0.1.2.tgz
 ```
 
 React og Aksel følger med i pakken. Fagsystemet trenger ikke bruke samme
@@ -70,11 +71,12 @@ personinnhold. Opprettet-hendelsen bekrefter opprettelsen, ikke retten til å vi
 personinnhold. Suksessdialogen blir stående. Fagsystemet styrer videre navigasjon
 og lukking.
 
-| Property               | Bruk                                                      |
-| ---------------------- | --------------------------------------------------------- |
-| `brukerId: string`     | Personen forespørselen gjelder. Oppdater ved personbytte. |
-| `onSubmit: Innsending` | Funksjonen som sender forespørselen, se nedenfor.         |
-| `open: boolean`        | Åpne eller lukk dialogen. Standard er `false`.            |
+| Property                            | Bruk                                                         |
+| ----------------------------------- | ------------------------------------------------------------ |
+| `brukerId: string`                  | Personen forespørselen gjelder. Oppdater ved personbytte.    |
+| `onSubmit: Innsending`              | Funksjonen som sender forespørselen, se nedenfor.            |
+| `open: boolean`                     | Åpne eller lukk dialogen. Standard er `false`.               |
+| `suksesshandling?: Suksesshandling` | Valgfri knappetekst og callback etter bekreftet opprettelse. |
 
 Sett verdiene som JavaScript-properties, ikke HTML-attributter. I React kan dere
 bruke en ref til elementet. Ved SSR må pakken importeres i nettleseren, ikke under
@@ -84,6 +86,62 @@ Lytt direkte på `enkelttilgang-opprettet` og eventuelt `enkelttilgang-lukket`.
 Hendelsene bobler ikke og inneholder ingen personopplysninger. Fjern elementet ved
 navigasjon. Personbytte og lukking tømmer skjemafeltene og avbryter ventende kall.
 Ved frakobling tømmes også `brukerId`.
+
+### Valgfri suksesshandling i Modia
+
+Uten `suksesshandling` beholder suksessdialogen dagens «Lukk»-knapp.
+Med konfigurasjon får denne knappen teksten dere angir. Handlingen er bare
+tilgjengelig etter at `onSubmit` har returnert `{ status: 'opprettet' }`.
+
+Den eksporterte typen `Suksesshandling` har `tekst: string` og `onClick: () => void`.
+Knappeteksten må inneholde annet enn mellomrom, og callbacken må være en funksjon.
+Ugyldig konfigurasjon gir `TypeError` når propertyen settes.
+
+Ved aktivering setter komponenten `open = false`, sender den vanlige
+`enkelttilgang-lukket`-hendelsen og kaller deretter callbacken én gang for økten.
+Callbacken kalles også dersom en lukket-lytter rydder bort konfigurasjonen.
+Lukkekryss, Escape, `open = false`, Avbryt, personbytte og avmontering utløser
+ikke suksesshandlingen. Det sendes ingen ny opprettet-hendelse ved knappetrykket.
+
+I Modia skal opprettet-lytteren markere tilgangscachen som utdatert, ikke laste
+siden på nytt. Bruk denne koblingen i stedet for `kontrollerTilgangPaNytt`-lytteren
+i det generelle eksempelet over:
+
+```ts
+import type { MidlertidigTilgangSkjema, Suksesshandling } from '@navikt/midlertidig-tilgang-skjema';
+
+export function kobleModiaHandling(skjema: MidlertidigTilgangSkjema, markerTilgangSomUtdatert: () => void) {
+  const vedOpprettet = () => markerTilgangSomUtdatert();
+  const handling: Suksesshandling = {
+    tekst: 'Lukk og last siden på nytt',
+    onClick: () => window.location.reload(),
+  };
+  skjema.suksesshandling = handling;
+  skjema.addEventListener('enkelttilgang-opprettet', vedOpprettet);
+
+  return () => {
+    skjema.removeEventListener('enkelttilgang-opprettet', vedOpprettet);
+    skjema.suksesshandling = undefined;
+  };
+}
+```
+
+Kall funksjonen etter at komponenten er lastet, og kall returfunksjonen ved
+avmontering før elementet fjernes. `undefined` gjenoppretter standardknappen.
+Konfigurasjonen beholdes ved lukking og personbytte til dere endrer eller fjerner den.
+
+Komponenten utfører ikke omlastingen selv. Fagsystemet må fortsatt hente en ny
+ordinær tilgangsbeslutning etter omlasting før beskyttet personinnhold vises.
+Ikke bruk `enkelttilgang-opprettet` eller `enkelttilgang-lukket` som reload-signal.
+
+Når `0.1.2` er publisert i dev, kan Modia installere den slik:
+
+```sh
+pnpm add --save-exact "@navikt/midlertidig-tilgang-skjema@https://cdn.nav.no/personoversikt/midlertidig-tilgang-skjema/dev/0.1.2/navikt-midlertidig-tilgang-skjema-0.1.2.tgz"
+```
+
+Versjon `0.1.1` har ikke denne propertyen. Endringen må publiseres som en ny
+versjon; ikke overskriv den eksisterende tarballen.
 
 ## Koble til innsending
 
@@ -152,13 +210,12 @@ først når alle kontrollene har bestått.
 ## Lage en release
 
 Øk versjonen med `npm version patch --no-git-tag-version --ignore-scripts`, og få
-endringen reviewet og merget til `master`. Første CDN-release kan bruke den
-allerede avtalte versjonen `0.1.1`. Når riktig versjonscommit finnes på `master`,
+endringen reviewet og merget til `master`. Når riktig versjonscommit finnes på `master`,
 oppretter og pusher en vedlikeholder en tilsvarende tag:
 
 ```sh
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.1.2
+git push origin refs/tags/v0.1.2
 ```
 
 **Push av en versjonstag starter offentlig opplasting til dev-CDN etter beståtte

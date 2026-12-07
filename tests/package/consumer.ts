@@ -4,6 +4,7 @@ import {
   type Innsending,
   type Innsendingsforesporsel,
   type Innsendingsresultat,
+  type Suksesshandling,
   type Varighet,
 } from '@navikt/midlertidig-tilgang-skjema';
 
@@ -14,6 +15,7 @@ declare global {
     __packageCreated: number;
     __packageClosed: number;
     __packageEventHasDetail?: boolean;
+    __packageSuccessActionStates: boolean[];
   }
 }
 
@@ -40,6 +42,14 @@ form.brukerId = '00000000000';
 form.onSubmit = submit;
 window.__packageCreated = 0;
 window.__packageClosed = 0;
+window.__packageSuccessActionStates = [];
+const successAction: Suksesshandling = {
+  tekst: 'Lukk og last siden på nytt',
+  onClick: () => {
+    window.__packageSuccessActionStates.push(form.open);
+  },
+};
+form.suksesshandling = successAction;
 form.addEventListener('enkelttilgang-opprettet', (event) => {
   window.__packageCreated += 1;
   window.__packageEventHasDetail = 'detail' in event && event.detail !== null && event.detail !== undefined;
