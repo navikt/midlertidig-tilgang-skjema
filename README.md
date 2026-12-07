@@ -1,136 +1,181 @@
 # Midlertidig tilgang
 
 WebComponent med Aksel-skjema for å be om enkelttilgang til en person.
-Komponenten viser skjemaet. Fagsystemets eksisterende backend sender forespørselen
-til Tilgangsmaskinen.
-
-[Installasjon](#installer-i-et-fagsystem) · [Innbygging](#bygg-inn-skjemaet) ·
-[Innsending](#koble-til-innsending) · [Backendkrav](#krav-til-fagsystemets-backend) ·
-[Demo](#prøv-lokalt)
+Komponenten viser skjemaet.
+Fagsystemets backend håndterer autorisasjon og kommunikasjon med Tilgangsmaskinen.
+Komponenten gjør ingen nettverkskall selv.
 
 ## Installer i et fagsystem
 
-Pakken skal distribueres som en versjonert tarball fra Navs CDN, ikke fra et
-npm-register. Den er foreløpig ikke publisert. Etter første prod-release kan et
-fagsystem installere den med:
+Pakken distribueres som en versjonert tarball fra Navs CDN, ikke fra et
+npm-register. Per 04.12.26 er versjon `0.1.1` publisert på dev-CDN:
 
 ```sh
-npm install https://cdn.nav.no/personoversikt/midlertidig-tilgang-skjema/prod/0.1.1/navikt-midlertidig-tilgang-skjema-0.1.1.tgz
+npm install --save-exact https://cdn.nav.no/personoversikt/midlertidig-tilgang-skjema/dev/0.1.1/navikt-midlertidig-tilgang-skjema-0.1.1.tgz
 ```
 
-URL-en låser versjonen. Sjekk inn både pakkereferansen og fagsystemets låsefil.
-Import og TypeScript-typer brukes som før; komponenten lastes ikke fra CDN mens
-fagsystemet kjører. Backend trenger ingen avhengighet til pakken.
-
-For lokal utprøving før publisering:
+Med pnpm:
 
 ```sh
-# I dette repoet:
-npm ci
-npm pack --ignore-scripts=false
-
-# I fagsystemets repo, med riktig sti til pakken:
-npm install /sti/til/navikt-midlertidig-tilgang-skjema-0.1.1.tgz
+pnpm add --save-exact https://cdn.nav.no/personoversikt/midlertidig-tilgang-skjema/dev/0.1.1/navikt-midlertidig-tilgang-skjema-0.1.1.tgz
 ```
 
-React og Aksel følger med i pakken. Fagsystemet trenger ikke bruke samme
-frontendrammeverk eller importere komponentens CSS. `npm pack` bygger automatisk
-fra kildekoden gjennom `prepack`. Flagget over sikrer at dette byggeskriptet kjører
-også hvis dere har deaktivert npm-skript som standard.
+For produksjon brukes tilsvarende URL med `/prod/`.
+
+URL-en låser versjonen. Sjekk inn både pakkereferansen og låsefilen.
+Pakken installeres med fagsystemets øvrige avhengigheter, ikke fra CDN mens
+applikasjonen kjører. Backend trenger ingen avhengighet til pakken.
+
+React, Aksel og CSS følger med. Fagsystemet trenger ikke bruke samme
+frontendrammeverk eller samme React- og Aksel-versjon. Komponenten bruker åpen
+Shadow DOM og trenger ingen separat CSS-import.
 
 ## Bygg inn skjemaet
 
-Tilby «Be om tilgang» når fagsystemets tilgangsbeslutning er overstyrbar og den
-ansatte har pilotrettighet. Koble knappen til komponenten:
+Tilby «Be om tilgang» bare når egen backend har bekreftet at avslaget for personen
+kan overstyres, og at den ansatte har nødvendige søkerettigheter.
+En feil under denne kontrollen skal vises som en feil, ikke tolkes som tillatelse.
+Kontrollen erstatter ikke backendens autorisasjon ved innsending.
+
+Sett verdiene som JavaScript-properties, ikke HTML-attributter:
 
 ```ts
 import { sendEnkelttilgang, kontrollerTilgangPaNytt, visFeilmelding } from './enkelttilgang-integrasjon';
 
-// Kalles i nettleseren når den ansatte trykker «Be om tilgang»:
-async function aapneSkjema(brukerId: string) {
+export async function monterSkjema(container: HTMLElement, brukerId: string) {
   try {
     await import('@navikt/midlertidig-tilgang-skjema');
   } catch {
     visFeilmelding('Vi kunne ikke åpne skjemaet. Prøv igjen om litt.');
     return;
   }
+
   const skjema = document.createElement('midlertidig-tilgang-skjema');
   skjema.brukerId = brukerId;
   skjema.onSubmit = sendEnkelttilgang;
   skjema.addEventListener('enkelttilgang-opprettet', kontrollerTilgangPaNytt);
-  document.body.append(skjema);
-  skjema.open = true;
+  container.append(skjema);
+
+  return {
+    aapne() {
+      skjema.open = true;
+    },
+    settBrukerId(nyBrukerId: string) {
+      skjema.brukerId = nyBrukerId;
+    },
+    fjern() {
+      skjema.removeEventListener('enkelttilgang-opprettet', kontrollerTilgangPaNytt);
+      skjema.remove();
+    },
+  };
 }
 ```
 
-Funksjonene fra `enkelttilgang-integrasjon` må implementeres i deres eget repo.
-`sendEnkelttilgang` sender til egen backend, og `visFeilmelding` viser en melding
-på siden. `kontrollerTilgangPaNytt` henter en ny tilgangsbeslutning før dere viser
-personinnhold. Opprettet-hendelsen bekrefter opprettelsen, ikke retten til å vise
-personinnhold. Suksessdialogen blir stående. Fagsystemet styrer videre navigasjon
-og lukking.
+Funksjonene fra `enkelttilgang-integrasjon` må implementeres i fagsystemets egne frontend.
+`sendEnkelttilgang` følger typen `Innsending` nedenfor og sender til egen backend.
+`visFeilmelding` viser en melding på siden. `kontrollerTilgangPaNytt` invaliderer
+eventuell tilgangscache og henter en ny tilgangsbeslutning. Den må håndtere feil
+uten å vise beskyttet personinnhold.
+
+Kall `monterSkjema` i nettleseren. Koble knappen til `aapne` først når montering
+har lyktes, oppdater med `settBrukerId` ved personbytte, og kall `fjern` ved
+avmontering eller navigasjon. I React kan dette gjøres i en effect med en ref til
+containeren.
 
 | Property               | Bruk                                                      |
 | ---------------------- | --------------------------------------------------------- |
 | `brukerId: string`     | Personen forespørselen gjelder. Oppdater ved personbytte. |
-| `onSubmit: Innsending` | Funksjonen som sender forespørselen, se nedenfor.         |
-| `open: boolean`        | Åpne eller lukk dialogen. Standard er `false`.            |
-
-Sett verdiene som JavaScript-properties, ikke HTML-attributter. I React kan dere
-bruke en ref til elementet. Ved SSR må pakken importeres i nettleseren, ikke under
-serverrendering. Ikke last flere versjoner av pakken på samme side.
+| `onSubmit: Innsending` | Funksjonen som sender til egen backend.                   |
+| `open: boolean`        | Åpner eller lukker dialogen. Standard er `false`.         |
 
 Lytt direkte på `enkelttilgang-opprettet` og eventuelt `enkelttilgang-lukket`.
-Hendelsene bobler ikke og inneholder ingen personopplysninger. Fjern elementet ved
-navigasjon. Personbytte og lukking tømmer skjemafeltene og avbryter ventende kall.
-Ved frakobling tømmes også `brukerId`.
 
-## Koble til innsending
+**Opprettet-hendelsen er ikke en tilgangsbeslutning.** Innhent en ny beslutning
+før beskyttet personinnhold vises. Suksessdialogen blir stående. Fagsystemet
+bestemmer når en ny kontroll kjøres, og styrer videre navigasjon og lukking.
+
+Personbytte og lukking tømmer skjemafeltene og avbryter ventende kall.
+
+## Innsendingskontrakt
+
+Importer typene fra pakken:
+
+```ts
+import type {
+  Innsending,
+  Innsendingsforesporsel,
+  Innsendingsresultat,
+  Varighet,
+} from '@navikt/midlertidig-tilgang-skjema';
+```
 
 `onSubmit` følger den eksporterte typen `Innsending`. Den mottar
-`{ brukerId, begrunnelse, varighet }` og `{ signal }`, og returnerer en Promise
-med ett av resultatene under.
+`{ brukerId, begrunnelse, varighet }` og `{ signal }`, og returnerer en promise
+med et `Innsendingsresultat`. Dette er komponentens kontrakt, ikke
+Tilgangsmaskinens API. Egen backend må oversette mellom dem.
 
-Varighet sendes som `{ type: "ut-dagen" }`, `{ type: "tre-dager" }` eller
-`{ type: "egendefinert", tilDato: "2026-12-01" }`. Datoen er på formen
-`YYYY-MM-DD`. Backend bestemmer det faktiske utløpet.
+### Varighet og feltvalidering
 
-| Resultat                                                 | Bruk når                                                                                  |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `{ status: "opprettet" }`                                | Backend har bekreftet opprettelsen.                                                       |
-| `{ status: "valideringsfeil", felter: ["begrunnelse"] }` | Et felt ble avvist. Listen må inneholde minst ett av `begrunnelse`, `varighet` og `dato`. |
-| `{ status: "teknisk-feil" }`                             | Dere vet at forespørselen ikke ble registrert. Brukeren kan prøve igjen.                  |
-| `{ status: "ukjent" }`                                   | Dere ikke vet om tilgangen ble opprettet. Ny innsending sperres i den åpne dialogen.      |
+| Valg         | Verdi                                             |
+| ------------ | ------------------------------------------------- |
+| Ut dagen     | `{ type: 'ut-dagen' }`                            |
+| 3 dager      | `{ type: 'tre-dager' }`                           |
+| Egendefinert | `{ type: 'egendefinert', tilDato: '2027-01-15' }` |
 
-En avvist Promise eller et ukjent svarformat behandles som `ukjent`. Ikke oversett
-en timeout til `teknisk-feil` hvis handlingen kan være utført. Komponenten prøver
-ikke automatisk på nytt. Sperren ved `ukjent` gjelder bare den åpne dialogsesjonen,
-ikke etter lukking og gjenåpning.
+`tilDato` er en kalenderdato, ikke
+et UTC-tidspunkt. Backend bestemmer faktisk utløp etter Tilgangsmaskinens kontrakt.
 
-Bruk `signal` i nettverkskallet. Det avbrytes ved lukking, personbytte eller
-frakobling. Abort stopper ventingen, men garanterer ikke at serverhandlingen
-stoppes. Svar som kommer etter lukking eller personbytte, ignoreres og gir ikke
-nødvendigvis en opprettet-hendelse.
+Skjemaet krever 10–255 tegn etter trimming av begrunnelsen. Egendefinert dato gjør det mulig
+å sette en sluttdato inntil tre kalendermåneder frem. 
 
-Skjemaet krever 10–255 tegn etter trimming av begrunnelsen. Egendefinert dato er
-fra i morgen til tre kalendermåneder frem, etter dagen i `Europe/Oslo`.
-Grensene beregnes på nytt ved innsending. `tilDato` er en kalenderdato, ikke et
-UTC-tidspunkt. «Ut dagen» og «3 dager» sendes som valgkoder. Avklar med backend
-om «3 dager» betyr til og med datoen tre kalenderdager frem i Oslo, ikke 72 timer.
-Dette er foreløpige skjemaregler, ikke en verifisert kontrakt med Tilgangsmaskinen.
+### Resultater
+
+| Resultat                                                 | Bruk når                                                                                                 |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `{ status: 'opprettet' }`                                | Backend har bekreftet opprettelsen.                                                                      |
+| `{ status: 'valideringsfeil', felter: ['begrunnelse'] }` | Backend har avvist ett eller flere skjemafelter.                                                         |
+| `{ status: 'teknisk-feil' }`                             | Dere vet at forespørselen ikke ble registrert. Komponenten tillater nytt forsøk.                         |
+| `{ status: 'ukjent' }`                                   | Tilgangen kan være opprettet, men utfallet er ikke bekreftet. Ny innsending sperres i den åpne dialogen. |
+
+Ved `valideringsfeil` må `felter` inneholde minst ett gyldig feltnavn:
+`begrunnelse`, `varighet` eller `dato`.
 
 ## Krav til fagsystemets backend
 
 Implementer eller gjenbruk en rute som **oppretter** enkelttilgang. En rute som
-bare sjekker tilgang, er ikke nok. Komponenten gjør ingen nettverkskall selv.
+bare sjekker tilgang, er ikke nok. Begge operasjonene trenger nødvendige
+konsumentrettigheter.
 
-Backend må bruke den innloggede ansattes kontekst med Entra ID OBO og nødvendige
-konsumentrettigheter. Serveren må håndheve pilotrettighet, overstyrbarhet og
-validering. Behold fagsystemets CSRF-beskyttelse. Ikke send tokens til komponenten
-eller logg personidentifikator og begrunnelse.
+Ved innsending må backend:
 
-Teamet må koble bibliotekets request og resultattyper til Tilgangsmaskinens
-gjeldende API. Denne integrasjonen er ikke implementert eller verifisert i repoet.
+- Utlede den ansatte fra autentisert kontekst, ikke fra en identifikator i payloaden.
+- Håndheve fagsystemets autorisasjon og nødvendige søkerettigheter.
+- Validere personidentifikator, begrunnelse og varighet på serveren.
+- Sikre at avslaget for den konkrete personen kan overstyres, etter Tilgangsmaskinens
+  gjeldende kontrakt. Ikke stol på kontrollen som gjorde knappen synlig.
+- Kalle Tilgangsmaskinens opprettelses-API med riktig ansattkontekst via Entra ID OBO.
+
+Det er Tilgangsmaskinens regler som avgjør hvilke avslag som kan overstyres.
+Komponenten avgjør ikke dette. 
+
+Behold fagsystemets autentisering, CSRF-beskyttelse og restriktive CORS-oppsett.
+Ikke send tokens til komponenten eller logg personidentifikator og begrunnelse.
+Ikke la en cachet positiv tilgangsbeslutning gi tilgang etter at enkelttilgangen
+er utløpt.
+
+Returner `opprettet` bare etter bekreftet opprettelse. Tekniske feil før et
+opprettelsesforsøk kan gi `teknisk-feil` når handlingen sikkert ikke er utført.
+Ved timeout eller brutt forbindelse brukes `ukjent` hvis utfallet ikke kan fastslås.
+
+### Verifiser egen integrasjon
+
+Test hele flyten i eget fagsystem, særlig:
+
+- Overstyrbare avslag med og uten søkerettighet, og avslag som ikke kan overstyres.
+- Bekreftet opprettelse etterfulgt av en ny tilgangsbeslutning.
+- Feltfeil, tekniske feil før opprettelse og usikkert utfall uten automatisk retry.
+- Personbytte, lukking og navigasjon mens innsending pågår.
+- At tilgang ikke beholdes gjennom cache etter utløp.
 
 ## Prøv lokalt
 
@@ -142,36 +187,25 @@ npm run dev
 ```
 
 Demoen åpnes på `http://127.0.0.1:5173` og bruker syntetiske data.
-Ingen tilgang blir opprettet. Bygg med `npm run build`, og kjør enhetstester med
-`npm test` eller nettlesertester med `npx playwright install chromium` og
-`npm run test:e2e`. Nettlesertestene bygger en tarball i `artifacts/`, installerer
-den i en isolert konsument og kontrollerer typer uten React/Aksel-avhengigheter.
-De tester også registrering, dialog og hendelser under CSP. CI lagrer tarballen
-først når alle kontrollene har bestått.
-
-## Lage en release
-
-Øk versjonen med `npm version patch --no-git-tag-version --ignore-scripts`, og få
-endringen reviewet og merget til `master`. Første CDN-release kan bruke den
-allerede avtalte versjonen `0.1.1`. Når riktig versjonscommit finnes på `master`,
-oppretter og pusher en vedlikeholder en tilsvarende tag:
+Ingen tilgang blir opprettet. Kjør enhetstester med `npm test` og bygg med
+`npm run build`. For alle kontroller, inkludert nettlesertester:
 
 ```sh
-git tag v0.1.1
-git push origin v0.1.1
+npx playwright install chromium
+npm run verify
 ```
 
-**Push av en versjonstag starter offentlig opplasting til dev-CDN etter beståtte
-kontroller.** Workflowen avviser avvik mellom tag og pakkeversjon, og commits som
-ikke finnes på `master`. Den bygger gjennom `prepack`, tester tarballen og laster
-samme fil til dev og prod uten nytt bygg. SHA-256 kontrolleres før og etter
-opplasting. En eksisterende versjon med annet innhold avvises.
+Nettlesertestene bygger en tarball i `artifacts/`, installerer den i en isolert
+konsument og kontrollerer typer uten React- og Aksel-avhengigheter hos konsumenten.
+De tester også registrering, dialog og hendelser under CSP, ikke fagsystemets
+backendintegrasjon. CI lagrer tarballen først når alle kontrollene har bestått.
 
-For dev byttes `/prod/` med `/dev/` i installasjons-URL-en. Verifiser integrasjonen
-mot ekte Tilgangsmaskinen i dev før prod-jobben godkjennes under `prod-cdn` i
-GitHub Actions. Miljøet krever godkjenning fra `personoversikt`, men tillater egen
-godkjenning og admin-bypass etter teamets valgte oppsett.
+For å prøve en lokal pakke i et fagsystem:
 
-Oppgrader fagsystemet ved å installere den nye prod-URL-en og oppdatere låsefilen.
-For rollback brukes forrige versjonerte URL. Ikke flytt publiserte tags eller
-overskriv publiserte pakker.
+```sh
+# I komponentrepoet:
+npm pack --ignore-scripts=false
+
+# I fagsystemets repo, med riktig sti:
+npm install /sti/til/navikt-midlertidig-tilgang-skjema-<versjon>.tgz
+```
