@@ -22,12 +22,14 @@ interface SkjemaProps {
   open: boolean;
   brukerId: string;
   onSubmit?: Innsending;
+  successActionText?: string;
   session: SesjonIntern | null;
   onClose: () => void;
   isSessionActive: (session: SesjonIntern, requestController?: AbortController) => boolean;
   registerRequest: (session: SesjonIntern, requestController: AbortController) => boolean;
   unregisterRequest: (session: SesjonIntern, requestController: AbortController) => void;
   notifyCreated: (session: SesjonIntern) => void;
+  onSuccessAction: (session: SesjonIntern) => void;
 }
 
 const FELTTEKST: Record<Feiltype, string> = {
@@ -69,12 +71,14 @@ function App(props: SkjemaProps) {
 function EnkelttilgangDialog({
   brukerId,
   onSubmit,
+  successActionText,
   session,
   onClose,
   isSessionActive,
   registerRequest,
   unregisterRequest,
   notifyCreated,
+  onSuccessAction,
 }: SkjemaProps & { session: SesjonIntern }) {
   const [begrunnelse, setBegrunnelse] = useState('');
   const [varighetstype, setVarighetstype] = useState<Varighetstype | null>(null);
@@ -489,8 +493,8 @@ function EnkelttilgangDialog({
       </Modal.Body>
       {status === 'success' && (
         <Modal.Footer className="tilgang-footer">
-          <Button type="button" onClick={onClose}>
-            Lukk
+          <Button type="button" onClick={successActionText ? () => onSuccessAction(session) : onClose}>
+            {successActionText ?? 'Lukk'}
           </Button>
         </Modal.Footer>
       )}

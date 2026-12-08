@@ -10,7 +10,7 @@ import akselTokens from '@navikt/ds-css/dist/global/tokens.css?inline';
 import akselComponents from '@navikt/ds-css/dist/components.css?inline';
 import customStyles from './styles.css?inline';
 import App from './Skjema.js';
-import type { Innsending, SesjonIntern } from './types.js';
+import type { Innsending, SesjonIntern, Suksesshandling } from './types.js';
 
 const customElementStyles = [akselReset, akselTokens, akselBaseline, akselComponents, customStyles].join('\n');
 
@@ -18,6 +18,7 @@ export class MidlertidigTilgangSkjema extends HTMLElement {
   private _open = false;
   private _brukerId = '';
   private _onSubmit?: Innsending;
+  private _suksesshandling?: Suksesshandling;
   private sessionSequence = 0;
   private activeSession: SesjonIntern | null = null;
   private reactRoot: Root | null = null;
@@ -75,6 +76,25 @@ export class MidlertidigTilgangSkjema extends HTMLElement {
 
   set onSubmit(value: Innsending | undefined) {
     this._onSubmit = typeof value === 'function' ? value : undefined;
+    this.render();
+  }
+
+  get suksesshandling(): Suksesshandling | undefined {
+    return this._suksesshandling;
+  }
+
+  set suksesshandling(value: Suksesshandling | undefined) {
+    if (
+      value !== undefined &&
+      (typeof value !== 'object' ||
+        value === null ||
+        typeof value.tekst !== 'string' ||
+        !value.tekst.trim() ||
+        typeof value.onClick !== 'function')
+    ) {
+      throw new TypeError('Suksesshandlingen må ha en knappetekst og en onClick-funksjon.');
+    }
+    this._suksesshandling = value;
     this.render();
   }
 
@@ -165,6 +185,7 @@ export class MidlertidigTilgangSkjema extends HTMLElement {
             open={this._open}
             brukerId={this._brukerId}
             onSubmit={this._onSubmit}
+            successActionText={this._suksesshandling?.tekst}
             session={session}
             onClose={() => {
               this.open = false;
@@ -179,6 +200,7 @@ export class MidlertidigTilgangSkjema extends HTMLElement {
               this.unregisterRequest(currentSession, requestController)
             }
             notifyCreated={(currentSession) => this.notifyCreated(currentSession)}
+            onSuccessAction={(currentSession) => this.activateSuccessAction(currentSession)}
           />
         </Theme>
       </Provider>,
@@ -214,6 +236,19 @@ export class MidlertidigTilgangSkjema extends HTMLElement {
     session.creationEventSent = true;
     this.dispatchEvent(new CustomEvent('enkelttilgang-opprettet'));
   }
+
+  private activateSuccessAction(session: SesjonIntern): void {
+    if (!this.isSessionActive(session) || !session.creationEventSent) {
+      return;
+    }
+    const handling = this._suksesshandling;
+    if (!handling) {
+      return;
+    }
+    const onClick = handling.onClick;
+    this.open = false;
+    onClick();
+  }
 }
 
 declare global {
@@ -230,4 +265,4 @@ export function registerMidlertidigTilgangSkjema(): void {
 
 registerMidlertidigTilgangSkjema();
 
-export type { Innsending, Innsendingsforesporsel, Innsendingsresultat, Varighet } from './types.js';
+export type { Innsending, Innsendingsforesporsel, Innsendingsresultat, Suksesshandling, Varighet } from './types.js';

@@ -16,6 +16,7 @@ declare global {
     __packageCreated: number;
     __packageClosed: number;
     __packageEventHasDetail?: boolean;
+    __packageSuccessActionStates: boolean[];
   }
 }
 
@@ -100,10 +101,15 @@ test('installert tarball fungerer alene under CSP uten eksterne forespørsler', 
   });
   expect(await page.evaluate(() => window.__packageCreated)).toBe(1);
   expect(await page.evaluate(() => window.__packageEventHasDetail)).toBe(false);
+  expect(await page.evaluate(() => window.__packageSuccessActionStates)).toEqual([]);
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Lukk', exact: true }).last().click();
+  const successAccessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  expect(successAccessibility.violations).toEqual([]);
+  await dialog.getByRole('button', { name: 'Lukk og last siden på nytt', exact: true }).focus();
+  await page.keyboard.press('Enter');
   await expect(dialog).toHaveCount(0);
   expect(await page.evaluate(() => window.__packageClosed)).toBe(1);
+  expect(await page.evaluate(() => window.__packageSuccessActionStates)).toEqual([false]);
   expect(externalRequests).toEqual([]);
   expect(runtimeErrors).toEqual([]);
   expect(cspErrors).toEqual([]);
