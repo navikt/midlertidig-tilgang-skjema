@@ -20,6 +20,11 @@ export type Innsending = (
   options: { signal: AbortSignal },
 ) => Promise<Innsendingsresultat>;
 
+export interface Suksesshandling {
+  tekst: string;
+  onClick: () => void;
+}
+
 export interface SesjonIntern {
   id: number;
   controller: AbortController;

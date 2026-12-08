@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import type { Suksesshandling } from '../src/types.js';
 
 type TestRequest = {
   brukerId: string;
@@ -20,6 +21,7 @@ type TestForm = HTMLElement & {
   brukerId: string;
   open: boolean;
   onSubmit?: (request: TestRequest, options: { signal: AbortSignal }) => Promise<TestResult>;
+  suksesshandling?: Suksesshandling;
 };
 
 declare global {
@@ -28,6 +30,8 @@ declare global {
     __testSignals: AbortSignal[];
     __testCreatedCount: number;
     __resolveTestSubmit?: (result: TestResult) => void;
+    __testSuccessActionStates: boolean[];
+    __testActionEvents: string[];
   }
 }
 
@@ -160,6 +164,177 @@ test('validerer tom innsending uten feilsammendrag og sender trimmet payload', a
       ],
       createdCount: 1,
     });
+
+  await dialog.getByRole('button', { name: 'Lukk', exact: true }).last().click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => window.__testCreatedCount)).toBe(1);
+});
+
+test.describe('valgfri suksesshandling', () => {
+  const actionText = 'Lukk og last siden på nytt';
+
+  async function configureSuccessAction(page: Page) {
+    await page.evaluate((tekst) => {
+      const form = document.querySelector('midlertidig-tilgang-skjema') as TestForm | null;
+      if (!form) {
+        throw new Error('Skjemaet ble ikke funnet.');
+      }
+      window.__testSuccessActionStates = [];
+      window.__testActionEvents = [];
+      form.addEventListener('enkelttilgang-opprettet', () => window.__testActionEvents.push('opprettet'));
+      form.addEventListener('enkelttilgang-lukket', () => window.__testActionEvents.push('lukket'));
+      form.suksesshandling = {
+        tekst,
+        onClick: () => {
+          window.__testSuccessActionStates.push(form.open);
+          window.__testActionEvents.push('handling');
+        },
+      };
+    }, actionText);
+  }
+
+  test('lukker før callback og varsler én gang, også ved dobbeltaktivering og opprydding ved lukking', async ({
+    page,
+  }) => {
+    const dialog = await openForm(page);
+    await installDeferredSubmit(page);
+    await configureSuccessAction(page);
+    const action = dialog.getByRole('button', { name: actionText, exact: true });
+    await expect(action).toHaveCount(0);
+    await fillValidForm(dialog);
+    await dialog.getByRole('button', { name: 'Be om tilgang' }).click();
+    await expect.poll(() => page.evaluate(() => window.__testRequests.length)).toBe(1);
+    await expect(action).toHaveCount(0);
+    await page.evaluate(() => {
+      const form = document.querySelector('midlertidig-tilgang-skjema') as TestForm | null;
+      if (!form) {
+        throw new Error('Skjemaet ble ikke funnet.');
+      }
+      form.addEventListener('enkelttilgang-lukket', () => {
+        form.suksesshandling = undefined;
+      });
+      window.__resolveTestSubmit?.({ status: 'opprettet' });
+    });
+    await expect(action).toBeVisible();
+    expect(await page.evaluate(() => window.__testSuccessActionStates)).toEqual([]);
+    expect(await page.evaluate(() => window.__testCreatedCount)).toBe(1);
+
+    await action.evaluate((button) => {
+      if (!(button instanceof HTMLButtonElement)) {
+        throw new Error('Suksessknappen ble ikke funnet.');
+      }
+      button.click();
+      button.click();
+    });
+
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => window.__testSuccessActionStates)).toEqual([false]);
+    expect(await page.evaluate(() => window.__testActionEvents)).toEqual(['opprettet', 'lukket', 'handling']);
+    expect(await page.evaluate(() => window.__testCreatedCount)).toBe(1);
+  });
+
+  for (const closing of ['lukkekryss', 'Escape', 'open=false', 'personbytte', 'avmontering'] as const) {
+    test(`${closing} etter opprettelse utløser ikke suksesshandlingen`, async ({ page }) => {
+      const dialog = await openForm(page);
+      await installSubmit(page);
+      await configureSuccessAction(page);
+      await fillValidForm(dialog);
+      await dialog.getByRole('button', { name: 'Be om tilgang' }).click();
+      await expect(dialog.getByRole('button', { name: actionText })).toBeVisible();
+
+      if (closing === 'lukkekryss') {
+        await dialog.getByRole('button', { name: 'Lukk', exact: true }).click();
+      } else if (closing === 'Escape') {
+        await page.keyboard.press('Escape');
+      } else {
+        await page.evaluate((method) => {
+          const form = document.querySelector('midlertidig-tilgang-skjema') as TestForm | null;
+          if (!form) {
+            throw new Error('Skjemaet ble ikke funnet.');
+          }
+          if (method === 'open=false') {
+            form.open = false;
+          } else if (method === 'personbytte') {
+            form.brukerId = '11111111111';
+          } else {
+            form.remove();
+          }
+        }, closing);
+      }
+
+      if (closing === 'personbytte') {
+        await expect(dialog.getByRole('textbox', { name: 'Bruker', exact: true })).toHaveValue('11111111111');
+        await expect(dialog.getByRole('button', { name: actionText })).toHaveCount(0);
+      } else {
+        await expect(dialog).toHaveCount(0);
+      }
+      await expect
+        .poll(() => page.evaluate(() => window.__testActionEvents))
+        .toEqual(closing === 'personbytte' || closing === 'avmontering' ? ['opprettet'] : ['opprettet', 'lukket']);
+      expect(await page.evaluate(() => window.__testSuccessActionStates)).toEqual([]);
+      expect(await page.evaluate(() => window.__testCreatedCount)).toBe(1);
+    });
+  }
+
+  test('Avbryt utløser ikke handlingen, og undefined gjenoppretter vanlig Lukk', async ({ page }) => {
+    let dialog = await openForm(page);
+    await installSubmit(page);
+    await configureSuccessAction(page);
+    await dialog.getByRole('button', { name: 'Avbryt' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => window.__testSuccessActionStates)).toEqual([]);
+
+    dialog = await openForm(page);
+    await page.evaluate(() => {
+      const form = document.querySelector('midlertidig-tilgang-skjema') as TestForm | null;
+      if (!form) {
+        throw new Error('Skjemaet ble ikke funnet.');
+      }
+      form.suksesshandling = undefined;
+    });
+    await fillValidForm(dialog);
+    await dialog.getByRole('button', { name: 'Be om tilgang' }).click();
+    await expect(dialog.getByRole('status')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: actionText })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Lukk', exact: true }).last().click();
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => window.__testSuccessActionStates)).toEqual([]);
+  });
+
+  for (const status of ['teknisk-feil', 'ukjent'] as const) {
+    test(`tilbyr ikke suksesshandlingen ved ${status}`, async ({ page }) => {
+      const dialog = await openForm(page);
+      await installSubmit(page, { status });
+      await configureSuccessAction(page);
+      await fillValidForm(dialog);
+      await dialog.getByRole('button', { name: 'Be om tilgang' }).click();
+      await expect(dialog.getByRole('alert')).toBeVisible();
+      await expect(dialog.getByRole('button', { name: actionText })).toHaveCount(0);
+      expect(await page.evaluate(() => window.__testSuccessActionStates)).toEqual([]);
+    });
+  }
+
+  test('avviser konfigurasjon uten knappetekst eller callback', async ({ page }) => {
+    await openForm(page);
+    const rejected = await page.evaluate(() => {
+      const form = document.querySelector('midlertidig-tilgang-skjema');
+      if (!form) {
+        throw new Error('Skjemaet ble ikke funnet.');
+      }
+      return [{ tekst: ' ', onClick: () => {} }, { tekst: 'Fortsett' }].map((config) => {
+        try {
+          Reflect.set(form, 'suksesshandling', config);
+          return false;
+        } catch (error) {
+          if (!(error instanceof TypeError)) {
+            throw error;
+          }
+          return true;
+        }
+      });
+    });
+    expect(rejected).toEqual([true, true]);
+  });
 });
 
 test('beholder fokus i begrunnelsesfeltet mens varighetsfeilen gjenstår', async ({ page }) => {
