@@ -1,7 +1,9 @@
 {
   "name": "@navikt/midlertidig-tilgang-skjema",
   "version": "0.1.2",
-  "private": true,
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/navikt/midlertidig-tilgang-skjema.git"

@@ -7,8 +7,9 @@ Komponenten gjør ingen nettverkskall selv.
 
 ## Installer i et fagsystem
 
-Pakken distribueres som en versjonert tarball fra Navs CDN, ikke fra et
-npm-register. Versjon `0.1.1` er publisert på dev-CDN. Den valgfrie suksesshandlingen
+### Installer fra CDN
+
+Versjon `0.1.1` er publisert på dev-CDN. Den valgfrie suksesshandlingen
 beskrevet nedenfor krever `0.1.2` eller nyere.
 
 ```sh
@@ -24,9 +25,22 @@ pnpm add --save-exact https://cdn.nav.no/personoversikt/midlertidig-tilgang-skje
 For produksjon brukes tilsvarende URL med `/prod/` når versjonen er publisert
 og godkjent der.
 
-URL-en låser versjonen. Sjekk inn både pakkereferansen og låsefilen.
-Pakken installeres med fagsystemets øvrige avhengigheter, ikke fra CDN mens
-applikasjonen kjører. Backend trenger ingen avhengighet til pakken.
+### Installer fra GitHub Packages
+
+Dere trenger lesetilgang til pakken og
+`@navikt:registry=https://npm.pkg.github.com` i `.npmrc`. Erstatt `VERSJON` med
+en publisert versjon:
+
+```sh
+versjon='VERSJON'
+npm install --save-exact "@navikt/midlertidig-tilgang-skjema@${versjon}"
+```
+
+Hvis prosjektet henter andre `@navikt`-pakker fra npmjs.org, bruk CDN-tarballen
+for å unngå å endre register for hele scopet.
+
+Sjekk inn både pakkereferansen og låsefilen. Typene følger med pakken.
+Fagsystemet bundler komponenten selv. Backend trenger ingen avhengighet til pakken.
 
 React, Aksel og CSS følger med. Fagsystemet trenger ikke bruke samme
 frontendrammeverk eller samme React- og Aksel-versjon. Komponenten bruker åpen
@@ -277,19 +291,20 @@ npm install /sti/til/navikt-midlertidig-tilgang-skjema-<versjon>.tgz
 ## Lage en release
 
 Øk versjonen med `npm version patch --no-git-tag-version --ignore-scripts`, og få
-endringen reviewet og merget til `master`. Når riktig versjonscommit finnes på `master`,
-oppretter og pusher en vedlikeholder en tilsvarende tag:
+endringen gjennomgått og merget til `master`. Når riktig versjonscommit finnes på
+`master`, oppretter og pusher en vedlikeholder en tilsvarende tag:
 
 ```sh
-git tag v0.1.2
-git push origin refs/tags/v0.1.2
+git tag vVERSJON
+git push origin refs/tags/vVERSJON
 ```
 
-**Push av en versjonstag starter offentlig opplasting til dev-CDN etter beståtte
-kontroller.** Workflowen avviser avvik mellom tag og pakkeversjon, og commits som
-ikke finnes på `master`. Den bygger gjennom `prepack`, tester tarballen og laster
-samme fil til dev og prod uten nytt bygg. SHA-256 kontrolleres før og etter
-opplasting. En eksisterende versjon med annet innhold avvises.
+**Push av en versjonstag starter offentlig opplasting til dev-CDN og publisering
+til GitHub Packages etter beståtte kontroller.** Workflowen avviser avvik mellom
+tag og pakkeversjon, og commits som ikke finnes på `master`. Den bygger gjennom
+`prepack`, tester tarballen og publiserer den samme filen uten nytt bygg.
+CDN-jobbene kontrollerer SHA-256 før og etter opplasting. En eksisterende
+CDN-versjon med annet innhold avvises.
 
 Verifiser integrasjonen mot ekte Tilgangsmaskinen med dev-pakken før prod-jobben
 godkjennes under `prod-cdn` i GitHub Actions. Miljøet krever godkjenning fra
