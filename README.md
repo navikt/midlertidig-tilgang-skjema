@@ -7,7 +7,9 @@ Komponenten gjør ingen nettverkskall selv.
 
 ## Installer i et fagsystem
 
-### Installer fra CDN
+Installer pakken med npm eller pnpm, eller [last den som script fra CDN](#last-som-script-fra-cdn).
+
+### Installer CDN-tarballen
 
 Versjon `0.1.1` er publisert på dev-CDN. Den valgfrie suksesshandlingen
 beskrevet nedenfor krever `0.1.2` eller nyere.
@@ -46,12 +48,37 @@ React, Aksel og CSS følger med. Fagsystemet trenger ikke bruke samme
 frontendrammeverk eller samme React- og Aksel-versjon. Komponenten bruker åpen
 Shadow DOM og trenger ingen separat CSS-import.
 
+### Last som script fra CDN
+
+`modiapersonoversikt` kan laste skjemaet med samme type script som
+internarbeidsflatedekoratøren. Bruk en publisert versjon i stedet for `VERSJON`:
+
+```html
+<script
+  type="module"
+  src="https://cdn.nav.no/personoversikt/midlertidig-tilgang-skjema/prod/VERSJON/midlertidig-tilgang-skjema.wc.js"
+></script>
+```
+
+Bruk `/dev/` i stedet for `/prod/` i dev-miljøet. CSP må tillate moduler fra `https://cdn.nav.no`.
+Modulen registrerer `midlertidig-tilgang-skjema` automatisk. Vent på
+`customElements.whenDefined('midlertidig-tilgang-skjema')` før dere setter
+properties. Ikke importer npm-pakken som JavaScript når dere bruker denne lastemåten.
+
+Typene ligger i `midlertidig-tilgang-skjema.wc.d.ts` og `types.d.ts` i samme
+CDN-mappe. Legg begge i samme lokale mappe og inkluder dem i TypeScript-prosjektet,
+eller bruk en `import type` fra npm-pakken med samme versjon.
+
 ## Bygg inn skjemaet
 
 Tilby «Be om tilgang» bare når egen backend har bekreftet at avslaget for personen
 kan overstyres, og at den ansatte har nødvendige søkerettigheter.
 En feil under denne kontrollen skal vises som en feil, ikke tolkes som tillatelse.
 Kontrollen erstatter ikke backendens autorisasjon ved innsending.
+
+Eksemplet under bruker npm-pakken. Ved lasting som script fra CDN
+erstatter dere `await import(...)` med
+`await customElements.whenDefined('midlertidig-tilgang-skjema')`.
 
 Sett verdiene som JavaScript-properties, ikke HTML-attributter:
 
@@ -303,8 +330,9 @@ git push origin refs/tags/vVERSJON
 til GitHub Packages etter beståtte kontroller.** Workflowen avviser avvik mellom
 tag og pakkeversjon, og commits som ikke finnes på `master`. Den bygger gjennom
 `prepack`, tester tarballen og publiserer den samme filen uten nytt bygg.
-CDN-jobbene kontrollerer SHA-256 før og etter opplasting. En eksisterende
-CDN-versjon med annet innhold avvises.
+CDN-jobbene henter nettleserfilen og typene fra tarballen. De sjekker at alle
+publiserte filer har samme innhold som de lokale filene, og overskriver ikke en
+eksisterende versjon med annet innhold.
 
 Verifiser integrasjonen mot ekte Tilgangsmaskinen med dev-pakken før prod-jobben
 godkjennes under `prod-cdn` i GitHub Actions. Miljøet krever godkjenning fra

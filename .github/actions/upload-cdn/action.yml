@@ -1,5 +1,5 @@
-name: Publiser testet tarball
-description: Kontroller og last samme testede tarball til et versjonert CDN-område.
+name: Publiser testet tarball og nettleserfiler
+description: Last tarballen og filer hentet fra den til et versjonert CDN-område.
 
 inputs:
   stage:
@@ -35,29 +35,38 @@ runs:
         printf '%s  %s\n' "$EXPECTED_SHA256" "release/$archive" > package.sha256
         sha256sum -c package.sha256
         [[ "$(find release -type f | wc -l)" -eq 1 ]] || { echo "Expected exactly one package." >&2; exit 1; }
-        url="https://cdn.nav.no/personoversikt/midlertidig-tilgang-skjema/${STAGE}/${VERSION}/${archive}"
-        echo "url=$url" >> "$GITHUB_OUTPUT"
+        tar -xOzf "release/$archive" package/dist/index.js > release/midlertidig-tilgang-skjema.wc.js
+        tar -xOzf "release/$archive" package/dist/index.d.ts > release/midlertidig-tilgang-skjema.wc.d.ts
+        tar -xOzf "release/$archive" package/dist/types.d.ts > release/types.d.ts
 
-        status=$(curl --silent --show-error --location --output published.tgz --write-out '%{http_code}' "$url")
-        case "$status" in
-          200)
-            cmp --silent "release/$archive" published.tgz || { echo "This version already contains a different package. Create a new version." >&2; exit 1; }
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            ;;
-          404)
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            ;;
-          *)
-            echo "Cannot check existing CDN package: HTTP $status." >&2
-            exit 1
-            ;;
-        esac
+        base_url="https://cdn.nav.no/personoversikt/midlertidig-tilgang-skjema/${STAGE}/${VERSION}"
+        printf 'base_url=%s\nurl=%s/%s\n' "$base_url" "$base_url" "$archive" >> "$GITHUB_OUTPUT"
+        mkdir cdn-upload
+        upload=false
+        for path in release/*; do
+          file="${path##*/}"
+          status=$(curl --silent --show-error --location --output published-file --write-out '%{http_code}' "$base_url/$file")
+          case "$status" in
+            200)
+              cmp --silent "$path" published-file || { echo "This version already contains a different $file. Create a new version." >&2; exit 1; }
+              ;;
+            404)
+              cp "$path" "cdn-upload/$file"
+              upload=true
+              ;;
+            *)
+              echo "Cannot check existing CDN file $file: HTTP $status." >&2
+              exit 1
+              ;;
+          esac
+        done
+        echo "upload=$upload" >> "$GITHUB_OUTPUT"
 
-    - if: steps.inspect.outputs.exists == 'false'
+    - if: steps.inspect.outputs.upload == 'true'
       uses: nais/deploy/actions/cdn-upload/v2@6fe576e10c7a325643bad96566bd6cb180a2f782 # v2
       with:
         team: personoversikt
-        source: release
+        source: cdn-upload
         source_keep_parent_name: 'false'
         destination: midlertidig-tilgang-skjema/${{ inputs.stage }}/${{ inputs.version }}
         headers: |-
@@ -65,11 +74,13 @@ runs:
 
     - shell: bash
       env:
-        CDN_URL: ${{ steps.inspect.outputs.url }}
-        EXPECTED_SHA256: ${{ inputs.sha256 }}
+        CDN_BASE_URL: ${{ steps.inspect.outputs.base_url }}
       run: |
         set -euo pipefail
-        curl --fail --silent --show-error --location --retry 12 --retry-all-errors --retry-delay 10 "$CDN_URL" --output verified.tgz
-        printf '%s  verified.tgz\n' "$EXPECTED_SHA256" > verified.sha256
-        sha256sum -c verified.sha256
-        printf 'CDN: %s\n' "$CDN_URL" >> "$GITHUB_STEP_SUMMARY"
+        for path in release/*; do
+          file="${path##*/}"
+          url="$CDN_BASE_URL/$file"
+          curl --fail --silent --show-error --location --retry 12 --retry-all-errors --retry-delay 10 "$url" --output verified-file
+          cmp "$path" verified-file
+          printf -- '- %s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+        done
