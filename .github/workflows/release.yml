@@ -1,4 +1,4 @@
-name: Publiser pakke til CDN
+name: Publiser skjema til CDN og GitHub Packages
 
 on:
   push:
@@ -15,6 +15,8 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.package.outputs.version }}
       filename: ${{ steps.package.outputs.filename }}
@@ -68,6 +70,36 @@ jobs:
           name: nettlesertestresultater
           path: test-results/
           if-no-files-found: ignore
+
+  publish-npm:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.15.0'
+          registry-url: https://npm.pkg.github.com
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: testet-pakke
+          path: release
+      - name: Publiser testet tarball
+        env:
+          ARCHIVE: ${{ needs.validate.outputs.filename }}
+          EXPECTED_SHA256: ${{ needs.validate.outputs.sha256 }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          archive="release/$ARCHIVE"
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$archive" | sha256sum -c
+          tag=latest
+          if [[ "$VERSION" == *-* ]]; then tag=next; fi
+          npm publish "./$archive" --ignore-scripts --registry=https://npm.pkg.github.com --tag "$tag"
 
   deploy-dev:
     needs: validate
