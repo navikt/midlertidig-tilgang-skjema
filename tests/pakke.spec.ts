@@ -20,6 +20,35 @@ declare global {
   }
 }
 
+test('nettleserfilen registrerer skjemaet når den lastes som modul fra en annen origin', async ({ page }) => {
+  const consumer = process.env.PACKAGE_TEST_CONSUMER;
+  if (!consumer) {
+    throw new Error('Pakkekonsumenten er ikke klargjort.');
+  }
+  const packageSource = await readFile(
+    join(consumer, 'node_modules/@navikt/midlertidig-tilgang-skjema/dist/index.js'),
+    'utf8',
+  );
+  const moduleUrl = 'https://cdn.example.test/prod/0.0.0/midlertidig-tilgang-skjema.wc.js';
+  await page.route(moduleUrl, (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: packageSource,
+    }),
+  );
+  await page.route('**/cdn-harness.html', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      headers: { 'Content-Security-Policy': "default-src 'self'; script-src https://cdn.example.test" },
+      body: `<script type="module" src="${moduleUrl}"></script>`,
+    }),
+  );
+
+  await page.goto('/cdn-harness.html');
+  await expect.poll(() => page.evaluate(() => !!customElements.get('midlertidig-tilgang-skjema'))).toBe(true);
+});
+
 test('installert tarball fungerer alene under CSP uten eksterne forespørsler', async ({ page, baseURL }) => {
   const consumer = process.env.PACKAGE_TEST_CONSUMER;
   if (!consumer) {
